@@ -116,8 +116,26 @@ class HotkeyTask(BaseGameTask, TriggerTask):
         self._lifecycle_lock = threading.Lock()
         self._listener: _HotkeyListener | None = None
         self._destroyed = False
+        # 每次禁用/销毁递增，使已提交但尚未执行的启动作业失效。
+        self._generation = 0
 
     # ── 前置条件 ────────────────────────────────────────
+
+    def executor_idle(self) -> bool:
+        """执行器没有其他任务、作业或排队任务时才接受热键。
+
+        ``exclusive_owner`` 只表示独占所有权，普通一次性任务运行时它仍为 None，
+        因此还需要检查正在运行的任务、正在执行的作业与一次性任务队列。
+        """
+        executor = self.executor
+        current = getattr(executor, "current_task", None)
+        if current is not None and current is not self:
+            return False
+        if getattr(executor, "current_job", None) is not None:
+            return False
+        if getattr(executor, "onetime_task_queue", None):
+            return False
+        return True
 
     def can_trigger(self) -> bool:
         """仅在游戏窗口处于前台、执行器空闲时响应热键。"""
@@ -131,6 +149,7 @@ class HotkeyTask(BaseGameTask, TriggerTask):
             and not executor.paused
             and not executor.exit_event.is_set()
             and executor.exclusive_owner is None
+            and self.executor_idle()
             and hwnd
             and win32gui.GetForegroundWindow() == hwnd
         )
@@ -166,7 +185,22 @@ class HotkeyTask(BaseGameTask, TriggerTask):
             logger.info(f"快捷键忽略：{target.name} 已在运行")
             return
         logger.info(f"快捷键启动：{target.name}")
-        self.executor.submit(partial(target.enable), name=f"hotkey:{class_name}")
+        generation = self._generation
+        self.executor.submit(
+            partial(self._enable_if_current, class_name, generation),
+            name=f"hotkey:{class_name}",
+        )
+
+    def _enable_if_current(self, class_name: str, generation: int) -> None:
+        """作业执行前复核代次与开关状态，避免关闭快捷键后仍误启动。"""
+        if generation != self._generation or not self.enabled or self._destroyed:
+            logger.info(f"快捷键启动请求已失效：{class_name}")
+            return
+        target = self.find_target(class_name)
+        if target is None or target.enabled:
+            return
+        logger.info(f"快捷键启动（延迟执行）：{target.name}")
+        target.enable()
 
     # ── 监听生命周期（对齐 AutoSprintTask 的挂载方式） ──
 
@@ -201,10 +235,12 @@ class HotkeyTask(BaseGameTask, TriggerTask):
         self._sync_listener()
 
     def disable(self):
+        self._generation += 1
         super().disable()
         self._sync_listener()
 
     def on_destroy(self):
         self._destroyed = True
+        self._generation += 1
         self._sync_listener()
         super().on_destroy()
