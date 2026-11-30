@@ -8,6 +8,8 @@
 
 from ok import Logger, TriggerTask
 
+import re
+
 from src.core.base_game_task import BaseGameTask
 from src.icons import Icons
 
@@ -19,10 +21,10 @@ CONFIRM_BOX = (0.53, 0.49, 0.76, 0.61)       # 提示框右下「确认」按钮
 GO_BOX = (0.74, 0.78, 0.92, 0.86)            # 追踪面板「前往」按钮
 CANCEL_TRACK_BOX = (0.89, 0.78, 1.00, 0.86)  # 追踪面板「取消追踪」按钮（锚点）
 
-MESSAGE_KEYWORD = "传送至附近"
-CONFIRM_TEXT = "确认"
-GO_TEXT = "前往"
-CANCEL_TRACK_TEXT = "取消追踪"
+MESSAGE_KEYWORD = re.compile("传送至附近")
+CONFIRM_TEXT = re.compile("确认")
+GO_TEXT = re.compile("前往")
+CANCEL_TRACK_TEXT = re.compile("取消追踪")
 
 
 class TravelConfirmTask(BaseGameTask, TriggerTask):
