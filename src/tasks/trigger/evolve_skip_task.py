@@ -55,5 +55,7 @@ class EvolveSkipTask(BaseGameTask, TriggerTask):
         if self._white_ratio(frame, box) < WHITE_RATIO:
             return
         logger.info("检测到进化动画跳过按钮，点击跳过")
-        self.click(box.center())
+        # 传 Box 给 click，内部会点击框中心；不能传 box.center() 元组，
+        # click 的第一个参数只接受 int / Box / List[Box]。
+        self.click(box)
         self._last_click = now
