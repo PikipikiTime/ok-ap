@@ -6,6 +6,8 @@
 
 from ok import Logger, TriggerTask
 
+import re
+
 from src.core.base_game_task import BaseGameTask
 from src.icons import Icons
 
@@ -13,7 +15,7 @@ logger = Logger.get_logger(__name__)
 
 # 右下角「提交」按钮的屏幕相对区域（比例，按画面自动缩放）
 SUBMIT_BOX = (0.70, 0.80, 0.96, 0.90)
-SUBMIT_TEXT = "提交"
+SUBMIT_TEXT = re.compile("提交")
 
 
 class ItemSubmitTask(BaseGameTask, TriggerTask):
