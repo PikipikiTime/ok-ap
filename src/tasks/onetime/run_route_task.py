@@ -2,7 +2,7 @@
 
 import math
 
-from src.core.config_migration import _NO_MIGRATION
+from src.core.config_migration import single_route_to_queue
 from src.route.base_scheduler import RoutePause
 from src.route.navigation import RouteNavigationError
 from src.route.registry import route_labels
@@ -10,16 +10,9 @@ from src.route.store import route_store
 from src.route.task import BaseRouteTask
 
 
-def _single_route_to_queue(config, key):
-    value = config.get(key)
-    if isinstance(value, str):
-        return [value] if value else []
-    return _NO_MIGRATION
-
-
 class RunRouteTask(BaseRouteTask):
     config_key_migrations = {"路线": "路线队列"}
-    config_value_migrations = {"路线队列": _single_route_to_queue}
+    config_value_migrations = {"路线队列": single_route_to_queue}
     route_config_key = "路线队列"
     repeat_config_key = "循环运行"
 
@@ -29,25 +22,24 @@ class RunRouteTask(BaseRouteTask):
         self.description = self.tr("按队列顺序运行已录制的路线，同一条路线可以多次添加。")
         self.default_config = {self.route_config_key: [], self.repeat_config_key: False}
         self.config_description = {self.repeat_config_key: "全部路线完成后，从第一条重新开始。"}
-        self.config_type = {self.route_config_key: {
-            "type": "route_queue", "options_provider": self.route_choices, "repeat_key": self.repeat_config_key,
-        }}
-        self.single_route_key = None
+        self.config_type = {
+            self.route_config_key: {
+                "type": "route_queue",
+                "options_provider": self.route_choices,
+                "repeat_key": self.repeat_config_key,
+            }
+        }
 
     def route_choices(self):
         choices = {}
         for key in route_store.folders():
             try:
                 route = route_store.load(key)
-                if route.points and route.type_id in route_labels(route):
+                if route.runnable and route.type_id in route_labels(route):
                     choices[key] = route.name
             except (OSError, ValueError, KeyError, SyntaxError) as exc:
                 self.logger.warning(f"Cannot load route {key}: {exc}")
         return choices
-
-    def _configured_queue(self):
-        raw = self.config.get(self.route_config_key, ())
-        return tuple(raw) if isinstance(raw, (list, tuple)) else ()
 
     def run(self):
         # A launch from the editor is a single run and leaves the saved queue intact.
@@ -79,8 +71,11 @@ class RunRouteTask(BaseRouteTask):
             try:
                 route = route_store.load(key)
             except (OSError, ValueError, KeyError) as exc:
-                raise RouteNavigationError(self.tr("无法加载队列第 {number} 项「{route}」。{error}").format(
-                    number=position, route=key, error=exc)) from exc
+                raise RouteNavigationError(
+                    self.tr("无法加载队列第 {number} 项「{route}」。{error}").format(
+                        number=position, route=key, error=exc
+                    )
+                ) from exc
             self.info_set(self.tr("轮次"), cycle)
             self.info_set(self.tr("路线"), f"{position}/{len(queue)} · {route.name}")
             self.run_route(route)
