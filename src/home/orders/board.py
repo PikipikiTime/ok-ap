@@ -67,7 +67,10 @@ class OrderBoard:
         return None
 
     def _refresh_until_ready(self, card, remaining):
-        """只刷新当前普通单。次数扣减后等新卡稳定，即使刷出同样的需求也能继续。"""
+        """只刷新当前普通单。次数扣减后等新卡稳定，即使刷出同样的需求也能继续。
+
+        返回 None 表示当前卡是避让单、只跳过本卡；False 表示刷新次数已耗尽。
+        """
         spent_from = None
         original = None
         retry_at = 0.0
@@ -110,12 +113,14 @@ class OrderBoard:
                 continue
             if target.ready:
                 # 没有刷新过的卡片在扫描时已经判定过，只有刷出来的新单需要重查。
-                return spent_from is None or self._ordinary_worthwhile(frame, target)
+                if spent_from is None:
+                    return True
+                return True if self._ordinary_worthwhile(frame, target) else None
             if left == 0:
                 return False
             # 刚刷新出的新单可能是避让订单，继续刷只会浪费次数。
             if spent_from is not None and not self._ordinary_worthwhile(frame, target):
-                return False
+                return None
             spent_from = left
             original = materials.copy()
             self.task.click(*target.refresh_button)
@@ -301,7 +306,10 @@ class OrderBoard:
                 if pending is None and not self._ordinary_worthwhile(image, card):
                     continue
                 if ordinary and refresh_ordinary and pending is None:
-                    if not self._refresh_until_ready(card, remaining):
+                    refreshed = self._refresh_until_ready(card, remaining)
+                    if refreshed is None:
+                        continue
+                    if not refreshed:
                         refresh_ordinary = False
                         continue
                 elif not card.ready:
