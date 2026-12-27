@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import cv2
 
-from src.data.home_order_values import is_avoid_order
+from src.data.home_order_values import is_avoid_crafted_order, is_avoid_order
 from src.data.home_orders import BACKPACK_ITEMS, ORDINARY_ORDER_ITEMS
 from src.data.home_tabs import Order
 from src.data.page import page_home_order
@@ -109,8 +109,12 @@ class OrderBoard:
             if now - stable_since < 0.4:
                 continue
             if target.ready:
-                return True
+                # 没有刷新过的卡片在扫描时已经判定过，只有刷出来的新单需要重查。
+                return spent_from is None or self._ordinary_worthwhile(frame, target)
             if left == 0:
+                return False
+            # 刚刷新出的新单可能是避让订单，继续刷只会浪费次数。
+            if spent_from is not None and not self._ordinary_worthwhile(frame, target):
                 return False
             spent_from = left
             original = materials.copy()
@@ -251,7 +255,7 @@ class OrderBoard:
 
     def _worthwhile(self, order: Order) -> bool:
         """不推荐做的订单既不刷新也不制作，留在看板上等下次刷新换掉。"""
-        if not is_avoid_order(order.item):
+        if not is_avoid_crafted_order(order.item, order.quantity):
             return True
         self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[order.item].name} x{order.quantity}")
         return False
@@ -259,7 +263,7 @@ class OrderBoard:
     def _ordinary_worthwhile(self, frame, card) -> bool:
         """普通单按图标确认需求物品；认不出时照常提交，不误伤订单。"""
         item = identified_item(frame, card, ORDINARY_ORDER_ITEMS)
-        if item is None or not is_avoid_order(item):
+        if item is None or not is_avoid_order(item, 1):
             return True
         self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[item].name}")
         return False
