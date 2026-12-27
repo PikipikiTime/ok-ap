@@ -6,11 +6,13 @@ from dataclasses import dataclass
 
 import cv2
 
+from src.data.home_order_values import is_avoid_order
+from src.data.home_orders import BACKPACK_ITEMS, ORDINARY_ORDER_ITEMS
 from src.data.home_tabs import Order
 from src.data.page import page_home_order
 from src.home.reading import HomeReadError, clean, ratio, recognize, zero_owned_totals
 from src.image.home_items import reference_frame
-from src.image.home_order_board import OrderMatchError, board_row
+from src.image.home_order_board import OrderMatchError, board_row, identified_item
 from src.interaction.cloud_game import cloud_scroll_budget
 
 
@@ -247,6 +249,21 @@ class OrderBoard:
                 continue
             yield order
 
+    def _worthwhile(self, order: Order) -> bool:
+        """不推荐做的订单既不刷新也不制作，留在看板上等下次刷新换掉。"""
+        if not is_avoid_order(order.item):
+            return True
+        self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[order.item].name} x{order.quantity}")
+        return False
+
+    def _ordinary_worthwhile(self, frame, card) -> bool:
+        """普通单按图标确认需求物品；认不出时照常提交，不误伤订单。"""
+        item = identified_item(frame, card, ORDINARY_ORDER_ITEMS)
+        if item is None or not is_avoid_order(item):
+            return True
+        self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[item].name}")
+        return False
+
     def scan(
         self,
         *,
@@ -272,10 +289,12 @@ class OrderBoard:
             if pending is None and not ordinary:
                 row = list(self._orders(image, cards))
                 skipped += sum(card.tier > 1 for card in cards) - len(row)
-                orders.extend(row)
+                orders.extend(order for order in row if self._worthwhile(order))
                 continue
             for card in cards:
                 if (card.tier == 1) != (pending is None):
+                    continue
+                if pending is None and not self._ordinary_worthwhile(image, card):
                     continue
                 if ordinary and refresh_ordinary and pending is None:
                     if not self._refresh_until_ready(card, remaining):
