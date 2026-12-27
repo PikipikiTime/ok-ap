@@ -83,3 +83,17 @@ class OrdinarySkipTests(unittest.TestCase):
         self.assertEqual(task.click.call_count, 1)
         board._submit.assert_not_called()
         task.log_info.assert_called_once()
+
+    def test_skipped_avoided_order_does_not_stop_other_refreshes(self):
+        task = Mock()
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        cards = [Card(793, 324, 1, False), Card(950, 324, 1, False)]
+        board = OrderBoard(task)
+        board._read_count = Mock(return_value=2)
+        board._row = Mock(return_value=(frame, cards))
+        board._refresh_until_ready = Mock(side_effect=[None, True])
+        board._submit = Mock(return_value=(True, None))
+        with patch("src.home.orders.board.identified_item", return_value=301000):
+            self.assertEqual(board.scan(ordinary=True, refresh_ordinary=True), BoardScan([], 1))
+        self.assertEqual(board._refresh_until_ready.call_count, 2)
+        board._submit.assert_called_once()
