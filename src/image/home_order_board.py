@@ -16,6 +16,10 @@ _ICON_SIZE = 58
 _ICON_MARGIN = 4
 _CARD_TILT_DEGREES = -2.8
 
+# 图标匹配下限，以及判定唯一需求物的最小领先幅度。
+_SCORE_MINIMUM = 0.48
+_SCORE_MARGIN = 0.07
+
 
 def _icon_area(frame, x, y):
     image = reference_frame(frame)
@@ -33,6 +37,10 @@ def _icon_area(frame, x, y):
 
 class OrderMatchError(ValueError):
     """The tier, quantity candidates and icon do not establish a product."""
+
+
+def _ranked_icons(area, items):
+    return sorted(((item_score(area, BACKPACK_ITEMS[i].icon), i) for i in items), reverse=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,13 +96,13 @@ class Card:
         area = _icon_area(frame, self.x, self.y + 141)
         if area is None:
             raise OrderMatchError("icon outside frame")
-        scores = sorted(((item_score(area, BACKPACK_ITEMS[i].icon), i) for i in demands), reverse=True)
+        scores = _ranked_icons(area, demands)
         if not all(isfinite(score) for score, _ in scores):
             raise OrderMatchError("invalid icon score")
         best, item = scores[0]
-        if best < 0.48:
+        if best < _SCORE_MINIMUM:
             raise OrderMatchError(f"weak icon match for {item} ({best:.3f})")
-        if len(scores) > 1 and best - scores[1][0] < 0.07:
+        if len(scores) > 1 and best - scores[1][0] < _SCORE_MARGIN:
             second, other = scores[1]
             raise OrderMatchError(f"ambiguous icon: {item} ({best:.3f}) vs {other} ({second:.3f})")
         return Order(item, demands[item])
@@ -118,3 +126,17 @@ def board_row(frame):
                 ready = ((h > 12) & (h < 37) & (s > 82) & (v > 175)).mean() > 0.55
                 cards.append(Card(x, y, tier, bool(ready)))
     return cards
+
+
+def identified_item(frame, card: Card, items) -> int | None:
+    """按图标在候选物品里确认需求物；弱匹配或并列时返回 None，由调用方保守处理。"""
+    area = _icon_area(frame, card.x, card.y + 141)
+    if area is None:
+        return None
+    scores = _ranked_icons(area, items)
+    if not all(isfinite(score) for score, _ in scores):
+        return None
+    best, item = scores[0]
+    if best < _SCORE_MINIMUM or (len(scores) > 1 and best - scores[1][0] < _SCORE_MARGIN):
+        return None
+    return item
