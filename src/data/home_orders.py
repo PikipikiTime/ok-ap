@@ -31,9 +31,12 @@ def _load():
     data = json.loads((HOME_DIR / "orders/orders.json").read_text(encoding="utf-8"))
     items = {int(key): BackpackItem(**{**row, "icon": ITEM_DIR / row["icon"]}) for key, row in data["items"].items()}
     demands = defaultdict(set)
+    ordinary = set()
     for tier, materials in data["orders"].values():
         # Even two-material ordinary orders are submitted by button state only.
         if tier == 1:
+            # 普通单不按需求表识别，但需求物品仍用于判断订单是否值得刷新。
+            ordinary.update(item for item, _ in materials)
             continue
         ((item, count),) = materials
         demands[tier, count].add(item)
@@ -47,10 +50,10 @@ def _load():
         )
         for key, group in exchange["events"].items()
     }
-    return items, dict(demands), prices, icons, events
+    return items, dict(demands), frozenset(ordinary), prices, icons, events
 
 
-BACKPACK_ITEMS, ORDER_DEMANDS, SALE_PRICES, MARKET_ICONS, MARKET_EVENTS = _load()
+BACKPACK_ITEMS, ORDER_DEMANDS, ORDINARY_ORDER_ITEMS, SALE_PRICES, MARKET_ICONS, MARKET_EVENTS = _load()
 
 PARTICLE_TAB = 10
 PARTICLE_IDS: frozenset[int] = frozenset(k for k, v in BACKPACK_ITEMS.items() if v.tab == PARTICLE_TAB)
