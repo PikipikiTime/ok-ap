@@ -55,7 +55,7 @@ class HomeDailyTask(BaseGameTask):
 
     def _orders(self, settings, terminal, issued, scanned, collected_at):
         self.info_set(self.tr("已提交订单"), 0)
-        board = OrderBoard(self)
+        board = OrderBoard(self, skip_orders=settings.skip_orders, refresh_skipped=settings.refresh_skipped)
         if settings.ordinary:
             board.scan(
                 ordinary=True,
