@@ -91,6 +91,19 @@ class HomeDailyGuiTests(unittest.TestCase):
         self.assertFalse(refresh.isVisible())
         self.assertFalse(HomeSettings.read(tab._config).refresh_ordinary)
 
+    def test_skip_orders_and_refresh_switch_are_editable(self):
+        tab = self.tab
+        tab.tabs.item("家园订单").click()
+        self.assertEqual(tab._config["跳过订单"], HOME_DEFAULTS["跳过订单"])
+        self.assertFalse(tab.switches["刷新跳过订单"].isChecked())
+        tab.switches["刷新跳过订单"].click()
+        self.assertTrue(self.task.config["刷新跳过订单"])
+        self.assertTrue(HomeSettings.read(self.task.config).refresh_skipped)
+        initial = len(self.task.config["跳过订单"])
+        tab._remove_skip(0)
+        self.assertEqual(len(self.task.config["跳过订单"]), initial - 1)
+        self.assertEqual(len(tab._config["跳过订单"]), initial - 1)
+
     def test_add_reserve_move_and_remove_recipe_and_save_time(self):
         tab = self.tab
         tab.tabs.item("制作与出售").click()
