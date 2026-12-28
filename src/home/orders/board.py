@@ -241,36 +241,64 @@ class OrderBoard:
         if not before:
             self.task.log_info("家园订单: 刷新次数已耗尽或无法读取，停止刷新跳过订单")
             return False
-        self.task.click(*target.refresh_button)
-        for current in self.task.loop(12, raise_if_time_out=False):
+        clicked = False
+        retry_at = 0.0
+        for current in self.task.loop(30, raise_if_time_out=False):
             if current is None:
                 continue
-            if (after := self._refresh_count(reference_frame(current))) is not None and after < before:
+            if not self.task._ui_page_appear_in_frame(page_home_order, current):
+                continue
+            frame = reference_frame(current)
+            target = self._target(frame, card)
+            after = self._refresh_count(frame)
+            if after is not None and after < before:
+                if target is None:
+                    continue
                 self.task.sleep(0.5)
                 return True
-        return False
+            if target is None:
+                if not clicked:
+                    return False
+                continue
+            if after is not None and after != before:
+                return None
+            now = self.task.active_time()
+            if not clicked or now >= retry_at:
+                if not target.can_refresh(frame, any_order=True):
+                    return None if clicked else False
+                self.task.click(*target.refresh_button)
+                clicked = True
+                retry_at = now + 1.2
+        return None if clicked else False
 
-    def _skipped_cards(self, image, cards):
+    def _skipped_cards(self, image, cards, *, ordinary):
         skipped = []
-        for card, order in self._orders_with_cards(image, cards):
-            if is_avoid_crafted_order(order.item, order.quantity, self.skip_orders):
-                skipped.append(card)
-        for card in cards:
-            if card.tier == 1:
+        if ordinary:
+            for card in cards:
+                if card.tier != 1:
+                    continue
                 item = identified_item(image, card, ORDINARY_ORDER_ITEMS)
                 if item is not None and is_avoid_order(item, 1, self.skip_orders):
                     skipped.append(card)
+        else:
+            for card, order in self._orders_with_cards(image, cards):
+                if is_avoid_crafted_order(order.item, order.quantity, self.skip_orders):
+                    skipped.append(card)
         return skipped
 
-    def _refresh_skipped_orders(self, image, cards, row, size):
+    def _refresh_skipped_orders(self, image, cards, row, size, *, ordinary):
+        """普通单扫描只刷新普通单，中高级扫描只刷新中高级单，避免后续扫描刷出无法提交的普通单。"""
         if not self.refresh_skipped:
             return image, cards
         for _ in range(60):
-            skipped = self._skipped_cards(image, cards)
+            skipped = self._skipped_cards(image, cards, ordinary=ordinary)
             if not skipped:
                 break
             card = min(skipped, key=lambda card: (-card.tier, card.x))
-            if not self._refresh_card_once(image, card):
+            refreshed = self._refresh_card_once(image, card)
+            if refreshed is None:
+                raise HomeReadError("Could not verify skipped order refresh")
+            if not refreshed:
                 break
             image, cards = self._row(row, size)
         return image, cards
@@ -350,7 +378,7 @@ class OrderBoard:
             size = min(4, initial - offset)
             image, cards = self._row(offset // 4, size, previous_y)
             if pending is None:
-                image, cards = self._refresh_skipped_orders(image, cards, offset // 4, size)
+                image, cards = self._refresh_skipped_orders(image, cards, offset // 4, size, ordinary=ordinary)
             previous_y = cards[0].y
             if pending is None and not ordinary:
                 row = list(self._orders(image, cards))
