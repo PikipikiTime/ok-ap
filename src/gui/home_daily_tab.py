@@ -17,10 +17,11 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout
 
 from src.account.context import AccountScope
 from src.account.store import load_overrides, remove_account_task_overrides, set_account_task_overrides
-from src.data.home_orders import BACKPACK_ITEMS, FOOD_PRIORITIES, SELLABLE_RECIPES
+from src.data.home_orders import BACKPACK_ITEMS, FOOD_PRIORITIES, ORDER_DEMANDS, ORDINARY_ORDER_ITEMS, SELLABLE_RECIPES
 from src.data.home_seeds import DEFAULT_CROP_RATIOS, SEED_PRODUCTS, SHOP_SEEDS
 from src.data.lang import get_lang_accessor
 from src.gui.home_item_grid import (
+    ChoiceItem,
     SearchableChoiceBox,
     backpack_item_names,
     build_recipe_choices,
@@ -214,7 +215,44 @@ class HomeDailyTab(CustomTab):
             self.tr("使用元素石炉转换"),
             self.tr("允许转换低阶材料，可能消耗元素微粒或星质原液。"),
         )
+        self._switch(
+            group,
+            "刷新跳过订单",
+            self.tr("刷新跳过订单"),
+            self.tr("发现跳过的订单时自动刷新，直到不再是跳过订单或刷新次数用完。"),
+        )
         layout.addWidget(group)
+
+        layout.addWidget(Label(self.tr("跳过订单"), "strong"))
+        layout.addWidget(
+            Label(
+                self.tr("命中这些订单时不制作也不提交；开启「刷新跳过订单」时会尝试刷新换掉。"),
+                "secondary",
+                word_wrap=True,
+            )
+        )
+        toolbar = QHBoxLayout()
+        self.skip_choice = SearchableChoiceBox(
+            chinese=get_lang_accessor(self).locale.startswith("zh"),
+            placeholder=self.tr("搜索物品"),
+            empty_text=self.tr("没有匹配的物品"),
+        )
+        self.skip_choice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        toolbar.addWidget(self.skip_choice, 1)
+        self.add_skip_button = Button(self.tr("添加物品"), icon="plus")
+        self.add_skip_button.clicked.connect(self._add_skip)
+        self.skip_choice.selection_changed.connect(
+            lambda: self.add_skip_button.setEnabled(self.skip_choice.currentData() is not None)
+        )
+        toolbar.addWidget(self.add_skip_button)
+        layout.addLayout(toolbar)
+        self.skip_rows = QVBoxLayout()
+        layout.addLayout(self.skip_rows)
+        self.skip_candidates = sorted(
+            {(1, item) for item in ORDINARY_ORDER_ITEMS}
+            | {(tier, item) for (tier, _), items in ORDER_DEMANDS.items() for item in items}
+        )
+        self.skip_names = backpack_item_names(self, {item for _, item in self.skip_candidates})
 
     def _crafts(self):
         layout = self._page(
@@ -318,6 +356,63 @@ class HomeDailyTab(CustomTab):
         self.choice.setCurrentIndex(-1)
         self.add_button.setEnabled(False)
 
+    def _skip_choices(self, pairs):
+        tier_names = {1: self.tr("普通单"), 2: self.tr("中级单"), 3: self.tr("高级单")}
+        choices = []
+        for tier, item in pairs:
+            [item_choice] = build_recipe_choices(self.skip_names, [item])
+            choices.append(
+                ChoiceItem(
+                    key=(tier, item),
+                    label=f"{tier_names[tier]} · {self.skip_names[item]}",
+                    icon_path=item_choice.icon_path,
+                    norm_label=item_choice.norm_label,
+                    norm_raw=item_choice.norm_raw,
+                    grade=item_choice.grade,
+                )
+            )
+        return choices
+
+    def _render_skip_orders(self):
+        while child := self.skip_rows.takeAt(0):
+            widget = child.widget()
+            assert widget is not None
+            widget.hide()
+            widget.deleteLater()
+        rows = self._config["跳过订单"]
+        tier_names = {1: self.tr("普通单"), 2: self.tr("中级单"), 3: self.tr("高级单")}
+        for i, entry in enumerate(rows):
+            item = entry["item"]
+            tier = entry["tier"]
+            card = Card(look="inset")
+            row = QHBoxLayout(card)
+            row.addWidget(_picture(item))
+            row.addWidget(Label(f"{tier_names[tier]} · {self.skip_names[item]}", "strong", word_wrap=True), 1)
+            button = Button(icon="trash", size="small", variant="subtle")
+            title = self.tr("删除")
+            button.setToolTip(title)
+            button.setAccessibleName(title)
+            button.clicked.connect(partial(self._remove_skip, i))
+            row.addWidget(button)
+            self.skip_rows.addWidget(card)
+        used = {(row["tier"], row["item"]) for row in rows}
+        available = [pair for pair in self.skip_candidates if pair not in used]
+        self.skip_choice.set_choices(self._skip_choices(available), with_icons=True)
+        self.skip_choice.setCurrentIndex(-1)
+        self.add_skip_button.setEnabled(False)
+
+    def _remove_skip(self, index):
+        rows = list(self._config["跳过订单"])
+        rows.pop(index)
+        self._save("跳过订单", rows)
+        self._render_skip_orders()
+
+    def _add_skip(self):
+        key = self.skip_choice.currentData()
+        if key is not None:
+            self._save("跳过订单", [*self._config["跳过订单"], {"tier": key[0], "item": key[1]}])
+            self._render_skip_orders()
+
     def _reserve(self, index, count):
         rows = list(self._config["制作清单"])
         rows[index] = {**rows[index], "reserve": count}
@@ -374,6 +469,7 @@ class HomeDailyTab(CustomTab):
             self.close_game_minutes.setValue(values["关闭游戏等待分钟数"])
             self.close_game_minutes_row.setVisible(values["等待回访时关闭游戏"])
             self._render_items()
+            self._render_skip_orders()
             self._sync_run()
         finally:
             self._loading = False
