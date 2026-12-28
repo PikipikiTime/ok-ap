@@ -43,6 +43,8 @@ HOME_DEFAULTS: dict = {
     "刷新材料不足订单": False,
     "跳过订单": [
         {"tier": 1, "item": 303007},
+        {"tier": 1, "item": 353007},
+        {"tier": 1, "item": 353012},
         {"tier": 2, "item": 353005},
         {"tier": 2, "item": 350006},
         {"tier": 3, "item": 1200002},
