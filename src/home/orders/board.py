@@ -1,7 +1,7 @@
 """Read each board row once. Submitted cards leave holes until the board is reopened."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import cv2
@@ -24,8 +24,16 @@ class BoardScan:
 
 
 class OrderBoard:
-    def __init__(self, task):
+    def __init__(
+        self,
+        task,
+        *,
+        skip_orders: Mapping[int, frozenset[int]] | None = None,
+        refresh_skipped=False,
+    ):
         self.task = task
+        self.skip_orders = {tier: frozenset(items) for tier, items in (skip_orders or {}).items()}
+        self.refresh_skipped = bool(refresh_skipped)
 
     def _read_strip(self, strip) -> str:
         labels = recognize(self.task, [strip])
@@ -225,6 +233,48 @@ class OrderBoard:
             self.task.sleep(0.04)
         raise HomeReadError(f"Could not verify order row {row + 1} ({size} cards)")
 
+    def _refresh_card_once(self, image, card):
+        target = self._target(image, card)
+        if target is None or not target.can_refresh(image, any_order=True):
+            return False
+        before = self._refresh_count(image)
+        if not before:
+            self.task.log_info("家园订单: 刷新次数已耗尽或无法读取，停止刷新跳过订单")
+            return False
+        self.task.click(*target.refresh_button)
+        for current in self.task.loop(12, raise_if_time_out=False):
+            if current is None:
+                continue
+            if (after := self._refresh_count(reference_frame(current))) is not None and after < before:
+                self.task.sleep(0.5)
+                return True
+        return False
+
+    def _skipped_cards(self, image, cards):
+        skipped = []
+        for card, order in self._orders_with_cards(image, cards):
+            if is_avoid_crafted_order(order.item, order.quantity, self.skip_orders):
+                skipped.append(card)
+        for card in cards:
+            if card.tier == 1:
+                item = identified_item(image, card, ORDINARY_ORDER_ITEMS)
+                if item is not None and is_avoid_order(item, 1, self.skip_orders):
+                    skipped.append(card)
+        return skipped
+
+    def _refresh_skipped_orders(self, image, cards, row, size):
+        if not self.refresh_skipped:
+            return image, cards
+        for _ in range(60):
+            skipped = self._skipped_cards(image, cards)
+            if not skipped:
+                break
+            card = min(skipped, key=lambda card: (-card.tier, card.x))
+            if not self._refresh_card_once(image, card):
+                break
+            image, cards = self._row(row, size)
+        return image, cards
+
     @staticmethod
     def _read_order(frame, card, text) -> Order:
         amount = ratio(text)
@@ -243,7 +293,7 @@ class OrderBoard:
             raise OrderMatchError(f"quantity conflicts with ready={card.ready}")
         return card.match_order(frame, totals)
 
-    def _orders(self, frame, cards):
+    def _orders_with_cards(self, frame, cards):
         targets = [card for card in cards if card.tier > 1]
         strips = [card.quantity(frame) for card in targets]
         labels = recognize(self.task, strips)
@@ -256,11 +306,15 @@ class OrderBoard:
             except OrderMatchError as exc:
                 self.task.logger.warning(f"Skipping tier {card.tier} order at {card.x}, {card.y}: {text!r}: {exc}")
                 continue
+            yield card, order
+
+    def _orders(self, frame, cards):
+        for _, order in self._orders_with_cards(frame, cards):
             yield order
 
     def _worthwhile(self, order: Order) -> bool:
         """不推荐做的订单既不刷新也不制作，留在看板上等下次刷新换掉。"""
-        if not is_avoid_crafted_order(order.item, order.quantity):
+        if not is_avoid_crafted_order(order.item, order.quantity, self.skip_orders):
             return True
         self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[order.item].name} x{order.quantity}")
         return False
@@ -268,7 +322,7 @@ class OrderBoard:
     def _ordinary_worthwhile(self, frame, card) -> bool:
         """普通单按图标确认需求物品；认不出时照常提交，不误伤订单。"""
         item = identified_item(frame, card, ORDINARY_ORDER_ITEMS)
-        if item is None or not is_avoid_order(item, 1):
+        if item is None or not is_avoid_order(item, 1, self.skip_orders):
             return True
         self.task.log_info(f"家园订单: 跳过不推荐订单 {BACKPACK_ITEMS[item].name}")
         return False
@@ -293,7 +347,10 @@ class OrderBoard:
         skipped = 0
         previous_y = None
         for offset in range(0, initial, 4):
-            image, cards = self._row(offset // 4, min(4, initial - offset), previous_y)
+            size = min(4, initial - offset)
+            image, cards = self._row(offset // 4, size, previous_y)
+            if pending is None:
+                image, cards = self._refresh_skipped_orders(image, cards, offset // 4, size)
             previous_y = cards[0].y
             if pending is None and not ordinary:
                 row = list(self._orders(image, cards))
