@@ -29,6 +29,12 @@
     "ja_JP": "次回確認までの残り時間がこの分数を超えるとゲームを終了します。通常ウィンドウ、子セッション、クラウドゲームに対応します。",
     "ko_KR": "다음 확인까지 남은 시간이 이 분을 초과하면 게임을 종료합니다. 일반 창, 하위 세션 및 클라우드 게임을 모두 지원합니다."
   },
+  "中级单": {
+    "zh_TW": "中級訂單",
+    "en_US": "Intermediate order",
+    "ja_JP": "中級の注文",
+    "ko_KR": "중급 주문"
+  },
   "买种子": {
     "zh_TW": "買種子",
     "en_US": "Buy seeds",
@@ -269,6 +275,12 @@
     "ja_JP": "素材が足りない注文を更新する",
     "ko_KR": "재료가 부족한 주문 갱신"
   },
+  "刷新跳过订单": {
+    "zh_TW": "重新整理略過的訂單",
+    "en_US": "Refresh skipped orders",
+    "ja_JP": "スキップする注文を更新",
+    "ko_KR": "건너뛴 주문 갱신"
+  },
   "剩余": {
     "zh_TW": "剩餘",
     "en_US": "Remaining",
@@ -298,6 +310,12 @@
     "en_US": "Insufficient materials for one more unit",
     "ja_JP": "追加で 1 個を作るための素材が不足しています",
     "ko_KR": "한 개 더 제작할 재료가 부족합니다"
+  },
+  "发现跳过的订单时自动刷新，直到不再是跳过订单或刷新次数用完。": {
+    "zh_TW": "發現略過的訂單時自動重新整理，直到不再是略過的訂單或次數用完。",
+    "en_US": "Automatically refresh skipped orders until they are no longer skipped or refreshes run out.",
+    "ja_JP": "スキップする注文を見つけると、スキップ対象ではなくなるか更新回数を使い切るまで自動で更新します。",
+    "ko_KR": "건너뛰는 주문을 발견하면 더 이상 건너뛰는 주문이 아니거나 갱신 횟수를 모두 사용할 때까지 자동으로 갱신합니다."
   },
   "取消「{name}」？游戏内已开工的批次会继续生产。": {
     "zh_TW": "取消「{name}」？遊戲內已開工的批次會繼續生產。",
@@ -334,6 +352,12 @@
     "en_US": "Counts one-star and ungraded seeds across the backpack and farm hut. Below the limit, MAX buys the day's remaining stock and may take your inventory over the limit.",
     "ja_JP": "バッグと耕作小屋の星1または星なしの種を合計します。上限未満なら MAX で当日の残りをすべて購入するため、購入後に上限を超えることがあります。",
     "ko_KR": "가방과 경작 오두막의 1성 또는 등급 없는 씨앗을 합산합니다. 상한 미만이면 MAX로 당일 남은 수량을 모두 구매하므로 상한을 넘을 수 있습니다."
+  },
+  "命中这些订单时不制作也不提交；开启「刷新跳过订单」时会尝试刷新换掉。": {
+    "zh_TW": "命中這些訂單時不製作也不提交；開啟「重新整理略過的訂單」時會嘗試重新整理換掉。",
+    "en_US": "Orders matching these items are neither crafted nor submitted; with “Refresh skipped orders” on, the bot tries to refresh them away.",
+    "ja_JP": "これらの注文に一致した場合は製作も納品もせず、「スキップする注文を更新」を有効にすると更新して入れ替えを試みます。",
+    "ko_KR": "이 주문에 해당하면 제작하지도 납품하지도 않으며, ‘건너뛴 주문 갱신’을 켜면 갱신으로 바꾸기를 시도합니다."
   },
   "商品、数量、总价或余额未通过核对，已取消付款。": {
     "zh_TW": "商品、數量、總價或餘額未通過核對，已取消付款。",
@@ -658,6 +682,12 @@
     "en_US": "Could not read the building queue",
     "ja_JP": "施設のキューを読み取れません",
     "ko_KR": "건물 대기열을 읽을 수 없음"
+  },
+  "普通单": {
+    "zh_TW": "普通訂單",
+    "en_US": "Normal order",
+    "ja_JP": "普通の注文",
+    "ko_KR": "일반 주문"
   },
   "普通订单缺料时反复刷新，材料齐备就提交。刷新次数用完后跳过缺料订单。": {
     "zh_TW": "普通訂單缺料時反覆重新整理，材料齊備就提交。次數用完後跳過缺料訂單。",
@@ -1177,6 +1207,12 @@
     "ja_JP": "次回確認までの残り時間が設定時間を超える場合はゲームを終了し、時刻になったら再起動して続行します。",
     "ko_KR": "다음 확인까지 남은 시간이 설정 시간을 초과하면 게임을 종료하고, 시간이 되면 다시 실행해 이어서 진행합니다."
   },
+  "跳过订单": {
+    "zh_TW": "略過訂單",
+    "en_US": "Skipped orders",
+    "ja_JP": "スキップする注文",
+    "ko_KR": "건너뛸 주문"
+  },
   "运行家园每日": {
     "zh_TW": "執行家園每日",
     "en_US": "Run home daily",
@@ -1320,5 +1356,11 @@
     "en_US": "Primary recipe",
     "ja_JP": "優先レシピ",
     "ko_KR": "우선 레시피"
+  },
+  "高级单": {
+    "zh_TW": "高級訂單",
+    "en_US": "Advanced order",
+    "ja_JP": "上級の注文",
+    "ko_KR": "고급 주문"
   }
 }
