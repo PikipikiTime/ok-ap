@@ -2,7 +2,14 @@
 
 from dataclasses import dataclass
 
-from src.data.home_orders import FOOD_PRIORITIES, SELLABLE_RECIPES, TERMINAL_RECIPES
+from src.data.home_orders import (
+    BACKPACK_ITEMS,
+    FOOD_PRIORITIES,
+    ORDER_DEMANDS,
+    ORDINARY_ORDER_ITEMS,
+    SELLABLE_RECIPES,
+    TERMINAL_RECIPES,
+)
 from src.data.home_recipe_ids import RECIPE_IDS
 from src.data.home_seeds import DEFAULT_CROP_RATIOS, SHOP_SEEDS, SeedKind
 from src.home.market import MINUTES_PER_DAY
@@ -15,6 +22,17 @@ def _high_priority(name: str) -> int:
     )
 
 
+_ORDER_ITEMS_BY_TIER = {
+    1: ORDINARY_ORDER_ITEMS,
+    **{
+        tier: frozenset(
+            item for (demand_tier, _), items in ORDER_DEMANDS.items() if demand_tier == tier for item in items
+        )
+        for tier in (2, 3)
+    },
+}
+
+
 HOME_DEFAULTS: dict = {
     "自动买种子": False,
     **dict.fromkeys(SHOP_SEEDS, 1000),
@@ -23,6 +41,14 @@ HOME_DEFAULTS: dict = {
     "家园订单": False,
     "提交普通订单": False,
     "刷新材料不足订单": False,
+    "跳过订单": [
+        {"tier": 1, "item": 303007},
+        {"tier": 2, "item": 353005},
+        {"tier": 2, "item": 350006},
+        {"tier": 3, "item": 1200002},
+        {"tier": 3, "item": 1200008},
+    ],
+    "刷新跳过订单": False,
     "使用元素石炉转换": False,
     "制作与出售": False,
     "制作清单": [{"item": _high_priority(name), "reserve": 0} for name in ("warming_stew", "wheat_and_thigh_layers")],
@@ -40,6 +66,23 @@ def _quantity(value) -> int:
     return value
 
 
+def _skip_orders(rows) -> dict[int, frozenset[int]]:
+    if type(rows) is not list:
+        raise ValueError(f"Invalid skipped orders: {rows!r}")
+    grouped: dict[int, set[int]] = {}
+    for row in rows:
+        if type(row) is not dict:
+            raise ValueError(f"Invalid skipped order: {row!r}")
+        tier = row.get("tier")
+        item = row.get("item")
+        if type(tier) is not int or tier not in _ORDER_ITEMS_BY_TIER:
+            raise ValueError(f"Invalid skipped order tier: {tier!r}")
+        if type(item) is not int or item not in BACKPACK_ITEMS or item not in _ORDER_ITEMS_BY_TIER[tier]:
+            raise ValueError(f"Invalid skipped order item: {item!r}")
+        grouped.setdefault(tier, set()).add(item)
+    return {tier: frozenset(items) for tier, items in grouped.items()}
+
+
 @dataclass(frozen=True, slots=True)
 class HomeSettings:
     limits: dict[str, int]
@@ -47,6 +90,8 @@ class HomeSettings:
     orders: bool
     ordinary: bool
     refresh_ordinary: bool
+    skip_orders: dict[int, frozenset[int]]
+    refresh_skipped: bool
     kiln: bool
     crafts: tuple[tuple[int, int], ...]
     policy: str
@@ -91,6 +136,8 @@ class HomeSettings:
             values["家园订单"],
             values["提交普通订单"],
             values["提交普通订单"] and values["刷新材料不足订单"],
+            _skip_orders(values["跳过订单"]),
+            values["刷新跳过订单"],
             values["使用元素石炉转换"],
             tuple(crafts.items()),
             "increased" if values["仅涨价时出售"] else "always",
