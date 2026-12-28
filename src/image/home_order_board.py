@@ -62,13 +62,14 @@ class Card:
         # 普通订单有单、双材料两种布局，保留两侧图标和数量。
         return frame[self.y + 106 : self.y + 194, self.x - 99 : self.x + 99]
 
-    def can_refresh(self, frame):
-        if self.tier != 1 or self.ready:
-            return False
-        # 缺料按钮是浅色底深色字。仅凭没识别到黄色提交按钮不能判定缺料。
-        button = frame[self.y + 254 : self.y + 274, self.x - 48 : self.x + 48]
-        if (button.min(axis=2) > 180).mean() < 0.45 or (button.max(axis=2) < 180).mean() < 0.04:
-            return False
+    def can_refresh(self, frame, *, any_order=False):
+        if not any_order:
+            if self.tier != 1 or self.ready:
+                return False
+            # 缺料按钮是浅色底深色字。仅凭没识别到黄色提交按钮不能判定缺料。
+            button = frame[self.y + 254 : self.y + 274, self.x - 48 : self.x + 48]
+            if (button.min(axis=2) > 180).mean() < 0.45 or (button.max(axis=2) < 180).mean() < 0.04:
+                return False
         # 右上角深色圆底上的白色双箭头，随卡片一起滚动。
         icon = frame[self.y - 116 : self.y - 86, self.x + 80 : self.x + 110]
         gray = cv2.cvtColor(icon, cv2.COLOR_BGR2GRAY)
