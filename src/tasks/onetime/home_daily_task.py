@@ -5,11 +5,13 @@ from copy import deepcopy
 
 from src.core.base_game_task import BaseGameTask
 from src.core.config_migration import legacy_sale_minutes, migrate_home_daily, migrate_home_options
+from src.data.home_order_values import is_avoid_crafted_order
 from src.data.home_orders import output_ids
 from src.home.farm_hut import FarmHut
 from src.home.harvest import claim_home
 from src.home.market import SaleWindow
 from src.home.orders.board import OrderBoard
+from src.home.reading import HomeReadError
 from src.home.sales import HomeSales
 from src.home.scheduler import (
     OrderSelectionTimeout,
@@ -53,6 +55,19 @@ class HomeDailyTask(BaseGameTask):
         migrate_home_daily()
         super().load_config()
 
+    def _discard_stale_order_request(self, terminal, snapshot, settings):
+        owner = "home.orders"
+        old = next((r for r in snapshot["requests"] if r.get("owner") == owner and "recipe" in r), None)
+        if old is None:
+            return
+        if not any(
+            is_avoid_crafted_order(item, quantity, settings.skip_orders)
+            for item, quantity in old["recipe"]["ingredients"]
+        ):
+            return
+        terminal.replace_virtual_request(snapshot["revision"], owner, None)
+        self.log_info("家园每日: 旧订单包含跳过订单，已撤销旧请求")
+
     def _orders(self, settings, terminal, issued, scanned, collected_at):
         self.info_set(self.tr("已提交订单"), 0)
         board = OrderBoard(self, skip_orders=settings.skip_orders, refresh_skipped=settings.refresh_skipped)
@@ -67,14 +82,20 @@ class HomeDailyTask(BaseGameTask):
         # 旧订单不参与本轮原料分配。看板读取和选单都成功后才替换，空看板也会撤销旧请求。
         owner = "home.orders"
         other = [r for r in snapshot["requests"] if r.get("owner") != owner]
-        scan = board.scan()
+        try:
+            scan = board.scan()
+        except HomeReadError:
+            self._discard_stale_order_request(terminal, snapshot, settings)
+            raise
         if len(other) != len(snapshot["requests"]) and scan.skipped:
             self.log_info(f"家园每日: 有 {scan.skipped} 张订单未识别，保留旧订单并继续后续步骤")
+            self._discard_stale_order_request(terminal, snapshot, settings)
             return
         try:
             recipe = select_orders({**snapshot, "requests": other}, scan.orders, settings.kiln)
         except OrderSelectionTimeout as exc:
             self.log_info(f"家园每日: 看板选单超时，保留旧订单并继续后续步骤: {exc}")
+            self._discard_stale_order_request(terminal, snapshot, settings)
             return
         terminal.replace_virtual_request(snapshot["revision"], owner, recipe, kiln=settings.kiln)
 
