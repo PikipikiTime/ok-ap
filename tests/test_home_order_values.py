@@ -18,9 +18,11 @@ class OrderValueTests(unittest.TestCase):
         settings = HomeSettings.read({})
         self.assertEqual(
             {BACKPACK_ITEMS[item].name for items in settings.skip_orders.values() for item in items},
-            {"空铁矿", "空铁锭", "木炭", "迷你狼神石俑", "铁艺花园雕塑"},
+            {"空铁矿", "黄玉", "蓝晶", "空铁锭", "木炭", "迷你狼神石俑", "铁艺花园雕塑"},
         )
         self.assertTrue(is_avoid_order(303007, 1, settings.skip_orders))
+        self.assertTrue(is_avoid_order(353007, 1, settings.skip_orders))
+        self.assertTrue(is_avoid_order(353012, 1, settings.skip_orders))
         self.assertFalse(is_avoid_order(303007, 2, settings.skip_orders))
         self.assertFalse(is_avoid_order(301000, 1, settings.skip_orders))
 
@@ -159,3 +161,45 @@ class OrdinarySkipTests(unittest.TestCase):
         board._refresh_card_once = Mock(return_value=True)
         self.assertEqual(board.scan(), BoardScan([new_order], 0))
         board._refresh_card_once.assert_called_once()
+
+    def test_non_ordinary_scan_does_not_refresh_skipped_ordinary_orders(self):
+        task = Mock()
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        cards = [Card(793, 324, 1, True)]
+        board = OrderBoard(task, skip_orders=self.skip_orders, refresh_skipped=True)
+        board._read_count = Mock(return_value=1)
+        board._row = Mock(return_value=(frame, cards))
+        board._refresh_card_once = Mock()
+        with patch("src.home.orders.board.identified_item", return_value=303007):
+            self.assertEqual(board.scan(), BoardScan([], 0))
+        board._refresh_card_once.assert_not_called()
+
+    def test_refresh_card_retries_a_swallowed_click_then_confirms_count_drop(self):
+        task = Mock()
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        card = Card(793, 324, 1, True)
+        target = Card(793, 324, 1, True)
+        board = OrderBoard(task, refresh_skipped=True)
+        board._target = Mock(return_value=target)
+        board._refresh_count = Mock(side_effect=[5, 5, 5, 4])
+        task._ui_page_appear_in_frame = Mock(return_value=True)
+        task.active_time = Mock(side_effect=[0.0, 2.0])
+        task.loop.return_value = [frame, frame, frame]
+        with patch.object(Card, "can_refresh", return_value=True):
+            self.assertTrue(board._refresh_card_once(frame, card))
+        self.assertEqual(task.click.call_count, 2)
+
+    def test_refresh_card_returns_unknown_when_click_cannot_be_confirmed(self):
+        task = Mock()
+        frame = np.zeros((1080, 1920, 3), np.uint8)
+        card = Card(793, 324, 1, False)
+        target = Card(793, 324, 1, False)
+        board = OrderBoard(task, refresh_skipped=True)
+        board._target = Mock(return_value=target)
+        board._refresh_count = Mock(side_effect=[5, *([5] * 30)])
+        task._ui_page_appear_in_frame = Mock(return_value=True)
+        task.active_time = Mock(return_value=0.0)
+        task.loop.return_value = [frame] * 30
+        with patch.object(Card, "can_refresh", return_value=True):
+            self.assertIsNone(board._refresh_card_once(frame, card))
+        self.assertEqual(task.click.call_count, 1)
