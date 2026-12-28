@@ -221,6 +221,33 @@ class TestHomeDailyFlow(unittest.TestCase):
             ):
                 self.home.prepare()
 
+    def test_order_timeout_discards_old_request_that_now_matches_skip_rule(self):
+        from src.home.planner import OrderSelectionTimeout
+
+        self.home.config.update({"家园订单": True})
+        self.home.log_info = Mock()
+        old_order = {
+            "id": 1,
+            "item": "virtual:old",
+            "quantity": 1,
+            "remaining": 1,
+            "owner": "home.orders",
+            "kiln": False,
+            "recipe": {"ingredients": [[350006, 350]], "consumer": "home.submit_orders"},
+        }
+        snapshot = {"revision": 3, "requests": [old_order], "batches": [], "stock": {}}
+        terminal = Mock()
+        board = Mock()
+        board.scan.return_value = Mock(orders=[], skipped=0)
+        module = "src.tasks.onetime.home_daily_task."
+        with (
+            patch(module + "OrderBoard", return_value=board),
+            patch(module + "update_inventory", return_value=snapshot),
+            patch(module + "select_orders", side_effect=OrderSelectionTimeout("Order selection timed out")),
+        ):
+            self.home._orders(HomeSettings.read(self.home.config), terminal, set(), set(), 0)
+        terminal.replace_virtual_request.assert_called_once_with(3, "home.orders", None)
+
     def test_daily_applies_incubation_options_per_account(self):
         daily = DailyTask(self.executor, self.app)
         daily.running = True
