@@ -5,12 +5,10 @@ from copy import deepcopy
 
 from src.core.base_game_task import BaseGameTask
 from src.core.config_migration import HOME_WAIT_KEYS, legacy_sale_minutes, migrate_home_daily, migrate_home_options
-from src.data.home_order_values import is_avoid_crafted_order
 from src.data.home_orders import output_ids
 from src.home.farm_hut import FarmHut
 from src.home.harvest import claim_home
 from src.home.orders.board import OrderBoard
-from src.home.reading import HomeReadError
 from src.home.scheduler import (
     OrderSelectionTimeout,
     craftable_bound,
@@ -54,6 +52,8 @@ class HomeDailyTask(BaseGameTask):
         super().load_config()
 
     def _discard_stale_order_request(self, terminal, snapshot, settings):
+        from src.data.home_order_values import is_avoid_crafted_order
+
         owner = "home.orders"
         old = next((r for r in snapshot["requests"] if r.get("owner") == owner and "recipe" in r), None)
         if old is None:
@@ -81,6 +81,8 @@ class HomeDailyTask(BaseGameTask):
         owner = "home.orders"
         other = [r for r in snapshot["requests"] if r.get("owner") != owner]
         try:
+            from src.home.reading import HomeReadError
+
             scan = board.scan()
         except HomeReadError:
             self._discard_stale_order_request(terminal, snapshot, settings)
