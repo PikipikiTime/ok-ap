@@ -19,6 +19,55 @@ else:
     _LangModuleBaseT = object
 
 
+class AbyssSurveyModule(_LangModuleBaseT):
+    """abyss_survey — OCR 语言节点（值取自 zh_CN）"""
+
+    buff: str
+    """极锐"""
+
+    challenge: str
+    """开始挑战"""
+
+    close: str
+    """关闭"""
+
+    commission: str
+    """委托"""
+
+    echo: str
+    """恒溯"""
+
+    gather: str
+    """星协集会"""
+
+    go: str
+    """前往"""
+
+    mode: str
+    """塑流"""
+
+    pause: str
+    """时序暂停"""
+
+    retry: str
+    """重新挑战本间"""
+
+    squad: str
+    """预设编队"""
+
+    tide: str
+    """汐变"""
+
+    tier: str
+    """影IV"""
+
+    title: str
+    """日渡尘影"""
+
+    wave: str
+    """波次"""
+
+
 class ChiyoModule(_LangModuleBaseT):
     """chiyo — OCR 语言节点（值取自 zh_CN）"""
 
@@ -171,8 +220,14 @@ class HomeProductionModule(_LangModuleBaseT):
     batch_duration: re.Pattern[str]
     """(?=[0-9])(?:([0-9]+)小时)?(?:([0-9]{1,2})分钟)?(?:([0-9]{1,2})秒)?"""
 
+    queue_duration: re.Pattern[str]
+    """(?=[0-9])(?:([0-9]{1,3})时)?(?:([0-9]{1,2})分)?(?:([0-9]{1,2})秒)?"""
+
     start_hatching: re.Pattern[str]
     """^开始孵化$"""
+
+    hatch_unavailable: re.Pattern[str]
+    """^(?:取消孵化|退出孵化队列|完成孵化)$"""
 
     hatch_card_prompt: re.Pattern[str]
     """^本次孵化将消耗[^*×xX0-9]+星结卡[*×xX]1[,，]?是否确认孵化[?？]?$"""
@@ -251,6 +306,76 @@ class KiboPairModule(_LangModuleBaseT):
 
     remaining_label: re.Pattern[str]
     """剩余.{0,4}(?:奇波|数量)"""
+
+
+class KiboSurveyModule(_LangModuleBaseT):
+    """kibo_survey — OCR 语言节点（值取自 zh_CN）"""
+
+    activate: str
+    """启用编队"""
+
+    choose: str
+    """角色选择"""
+
+    codex: str
+    """星临图志"""
+
+    confirm: str
+    """确认"""
+
+    ecology: str
+    """生态记录"""
+
+    edit: str
+    """快速编队"""
+
+    entry_number: re.Pattern[str]
+    """N[O0][.,。]?(\\d{1,3}[A-Z]?)(?!\\d)"""
+
+    house: re.Pattern[str]
+    """奇波小屋(\\d{1,2})号"""
+
+    inactive: str
+    """当前队伍预设尚未启用"""
+
+    leave: str
+    """直接退出"""
+
+    level: str
+    """调查等级提升"""
+
+    level_exp: re.Pattern[str]
+    """下一等级\\((\\d+)/(\\d+)\\)"""
+
+    locked: str
+    """与奇波相遇解锁该条目"""
+
+    party: str
+    """编队"""
+
+    proceed: str
+    """点击继续"""
+
+    quick: str
+    """快捷编队"""
+
+    rare: re.Pattern[str]
+    """珍迹"""
+
+    reward: str
+    """调查奖励"""
+
+    save: str
+    """确认编队"""
+
+    skill: re.Pattern[str]
+    """累计释放(?P<name>.+?)主动战斗技能(?P<goal>\\d{1,2})次"""
+
+    skill_level: str
+    """Lv."""
+
+    squad_name: re.Pattern[str]
+    """第([一二三四五六七八九十])小队"""
 
 
 class LoginModule(_LangModuleBaseT):
@@ -462,6 +587,27 @@ class MapUiModule(_LangModuleBaseT):
     square: re.Pattern[str]
     """前往中央广场"""
 
+    world_level_1: str
+    """初之星溯"""
+
+    world_level_2: str
+    """启之星泉"""
+
+    world_level_3: str
+    """跃之星涌"""
+
+    world_level_4: str
+    """莹之星洄"""
+
+    world_level_5: str
+    """灵之星流"""
+
+    world_level_6: str
+    """幽之星洋"""
+
+    world_level_7: str
+    """恒之星渊"""
+
 
 class NavigationModule(_LangModuleBaseT):
     """navigation — OCR 语言节点（值取自 zh_CN）"""
@@ -493,6 +639,7 @@ class SkipDialogModule(_LangModuleBaseT):
 class _LangAccessorTyped:
     """self.lang 的类型化声明（仅类型提示，运行时由 __getattr__ 动态加载）"""
 
+    abyss_survey: AbyssSurveyModule
     chiyo: ChiyoModule
     cloud_route: CloudRouteModule
     commission: CommissionModule
@@ -502,6 +649,7 @@ class _LangAccessorTyped:
     home_sales: HomeSalesModule
     kibo_hut: KiboHutModule
     kibo_pair: KiboPairModule
+    kibo_survey: KiboSurveyModule
     login: LoginModule
     map_names: MapNamesModule
     map_ui: MapUiModule

@@ -23,6 +23,7 @@ from src.data.page import (
 from src.home.farm_hut import FarmHut
 from src.home.harvest import claim_home
 from src.home.hatch import HatchClaimFailed
+from src.home.incubate import HatchIncubator, HatchPlacementFailed
 from src.tasks.daily.home_config import HomeSettings
 from src.tasks.onetime.daily_task import DailyTask
 from src.tasks.onetime.home_daily_task import HomeDailyTask
@@ -54,9 +55,11 @@ class TestHomeDailyFlow(unittest.TestCase):
         self.enterContext(patch(module + "claim_home", self.steps.claim))
         self.enterContext(patch(module + "SeedShop.buy", self.steps.buy))
         self.enterContext(patch(module + "FarmHut.adjust_daily", self.steps.farm))
-        self.sales = self.enterContext(patch(module + "process_sales"))
+        self.sales = self.enterContext(patch("src.tasks.home_production.process_sales"))
         self.incubate.run = self.steps.hatch
-        self.production = self.enterContext(patch(module + "run_production", return_value=True))
+        self.production = self.enterContext(
+            patch("src.tasks.onetime.home_inventory_task.run_production", return_value=True)
+        )
 
     def test_default_only_collects_and_old_entries_are_removed(self):
         self.home.run()
@@ -71,8 +74,10 @@ class TestHomeDailyFlow(unittest.TestCase):
             shop.assert_called_once_with(task)
             shop.return_value.run.assert_called_once_with()
 
-    def test_independent_steps_share_one_collection_and_finalize_once(self):
-        self.home.config.update({"自动买种子": True, "调整耕作小屋": True, "家园订单": True, "制作与出售": True})
+    def test_independent_steps_share_one_collection_and_only_submit(self):
+        self.home.config.update(
+            {"自动买种子": True, "调整耕作小屋": True, "家园订单": True, "制作": True, "出售": True}
+        )
         settings = HomeSettings.read(self.home.config)
         self.assertEqual(
             settings.ratios,
@@ -94,15 +99,11 @@ class TestHomeDailyFlow(unittest.TestCase):
         self.steps.farm.assert_called_once_with(settings.ratios)
         terminal = self.steps.orders.call_args.args[1]
         self.assertIs(terminal, self.steps.crafts.call_args.args[1])
-        self.sales.assert_called_once()
-        window = self.sales.call_args.kwargs["window"]
-        self.assertEqual(window.minutes_before_reset, 30)
-        self.production.assert_called_once_with(
-            self.home, terminal, self.steps.crafts.call_args.args[2], sale_window=window
-        )
+        self.sales.assert_not_called()
+        self.production.assert_not_called()
 
     def test_queue_only_registers_crafts_and_orders_regardless_of_follow_switch(self):
-        self.home.config.update({"家园订单": True, "制作与出售": True})
+        self.home.config.update({"家园订单": True, "制作": True, "出售": True})
         self.home._orders = self.steps.orders
         self.home._crafts = self.steps.crafts
         for production in (True, False):
@@ -164,7 +165,15 @@ class TestHomeDailyFlow(unittest.TestCase):
     def test_order_selection_timeout_preserves_old_orders_and_continues_crafts_and_sales(self):
         from src.home.planner import OrderSelectionTimeout
 
-        self.home.config.update({"家园订单": True, "制作与出售": True, "制作清单": [{"item": 350000, "reserve": 0}]})
+        self.home.config.update(
+            {
+                "家园订单": True,
+                "制作": True,
+                "出售": True,
+                "出售清单": [{"item": 350000}],
+                "制作清单": [{"item": 350000, "reserve": 0}],
+            }
+        )
         self.home.log_info = Mock()
         old_order = {
             "id": 1,
@@ -198,15 +207,14 @@ class TestHomeDailyFlow(unittest.TestCase):
             patch(module + "select_orders", side_effect=OrderSelectionTimeout("Order selection timed out")),
             patch.object(self.home, "_crafts", wraps=self.home._crafts) as crafts,
         ):
-            job = self.home.prepare()
-        self.assertIsNotNone(job)
+            self.assertTrue(self.home.prepare())
         terminal.replace_virtual_request.assert_not_called()
         crafts.assert_called_once()
         # 30 softwood makes 10 planks; old order reserves 2 planks, leaving 8 for independent craft.
         terminal.add_request.assert_called_once_with(
             350000, 8, owner="home.daily/350000", sale=HomeSettings.read(self.home.config).policy, revision=3
         )
-        self.sales.assert_called_once()
+        self.sales.assert_not_called()
         self.home.log_info.assert_called_once()
 
         # Unrelated TimeoutError from game interaction or user cancellation still propagates.
@@ -307,6 +315,23 @@ class TestHomeDailyFlow(unittest.TestCase):
         self.steps.followup.assert_not_called()
         self.steps.buy.assert_not_called()
 
+    def test_placement_timeout_does_not_interrupt_daily(self):
+        daily = self._daily_with_followup()
+        task = self.incubate
+        del task.run
+        task.config["自动孵蛋"] = True
+        task.ui_goto = Mock(return_value=True)
+        task.screenshot = Mock()
+        task.log_warning = Mock()
+        task.info_set = Mock()
+        with patch.object(HatchIncubator, "run", side_effect=HatchPlacementFailed("孵化超时")):
+            daily.run()
+        task.ui_goto.assert_called_once()
+        self.steps.followup.assert_called_once()
+        summary = daily.daily_runner.final_summary
+        self.assertEqual(summary["status"], "部分失败")
+        self.assertEqual(summary["per_round"][0]["success"], ["每日收菜"])
+
     def test_cancellation_and_unrelated_errors_are_not_recovered_as_hatch_failures(self):
         daily = self._daily_with_followup()
         for error in (TaskDisabledException(), WaitFailedException("进入建筑超时")):
@@ -325,7 +350,7 @@ class TestHomeDailyFlow(unittest.TestCase):
 class TestHomeHarvest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # ty: ignore[invalid-argument-type]  ok-script 3.0.27 FeatureSet.__init__ 漏标 str | None
+        # ty: ignore[invalid-argument-type]  ok-script 3.0.36 FeatureSet.__init__ 漏标 str | None
         cls.templates = FeatureSet(debug=False, coco_json=None, **config["template_matching"])
         cls.popup = _imread(SCREENSHOTS / "screenshot_20261127_225433.png")
         cls.harvest = _imread(SCREENSHOTS / "screenshot_20260920_180007.png")
