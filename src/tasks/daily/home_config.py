@@ -2,15 +2,7 @@
 
 from dataclasses import dataclass
 
-from src.data.home_orders import (
-    BACKPACK_ITEMS,
-    FOOD_PRIORITIES,
-    ORDER_DEMANDS,
-    ORDINARY_ORDER_ITEMS,
-    SALE_PRICES,
-    TERMINAL_RECIPES,
-    output_ids,
-)
+from src.data.home_orders import FOOD_PRIORITIES, SALE_PRICES, TERMINAL_RECIPES, output_ids
 from src.data.home_recipe_ids import RECIPE_IDS
 from src.data.home_seeds import DEFAULT_CROP_RATIOS, SHOP_SEEDS, SeedKind
 from src.home.market import MINUTES_PER_DAY
@@ -23,18 +15,8 @@ def _high_priority(name: str) -> int:
     )
 
 
-_ORDER_ITEMS_BY_TIER = {
-    1: ORDINARY_ORDER_ITEMS,
-    **{
-        tier: frozenset(
-            item for (demand_tier, _), items in ORDER_DEMANDS.items() if demand_tier == tier for item in items
-        )
-        for tier in (2, 3)
-    },
-}
-
-
 _DEFAULT_RECIPES = tuple(_high_priority(name) for name in ("warming_stew", "wheat_and_thigh_layers"))
+
 HOME_DEFAULTS: dict = {
     "自动买种子": False,
     **dict.fromkeys(SHOP_SEEDS, 1000),
@@ -71,6 +53,17 @@ def _quantity(value) -> int:
 
 
 def _skip_orders(rows) -> dict[int, frozenset[int]]:
+    from src.data.home_orders import BACKPACK_ITEMS, ORDER_DEMANDS, ORDINARY_ORDER_ITEMS
+
+    order_items_by_tier = {
+        1: ORDINARY_ORDER_ITEMS,
+        **{
+            tier: frozenset(
+                item for (demand_tier, _), items in ORDER_DEMANDS.items() if demand_tier == tier for item in items
+            )
+            for tier in (2, 3)
+        },
+    }
     if type(rows) is not list:
         raise ValueError(f"Invalid skipped orders: {rows!r}")
     grouped: dict[int, set[int]] = {}
@@ -79,9 +72,9 @@ def _skip_orders(rows) -> dict[int, frozenset[int]]:
             raise ValueError(f"Invalid skipped order: {row!r}")
         tier = row.get("tier")
         item = row.get("item")
-        if type(tier) is not int or tier not in _ORDER_ITEMS_BY_TIER:
+        if type(tier) is not int or tier not in order_items_by_tier:
             raise ValueError(f"Invalid skipped order tier: {tier!r}")
-        if type(item) is not int or item not in BACKPACK_ITEMS or item not in _ORDER_ITEMS_BY_TIER[tier]:
+        if type(item) is not int or item not in BACKPACK_ITEMS or item not in order_items_by_tier[tier]:
             raise ValueError(f"Invalid skipped order item: {item!r}")
         grouped.setdefault(tier, set()).add(item)
     return {tier: frozenset(items) for tier, items in grouped.items()}
