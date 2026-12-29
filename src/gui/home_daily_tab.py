@@ -16,7 +16,7 @@ from PySide6.QtCore import QSignalBlocker, QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from src.account.context import AccountScope
 from src.account.store import load_overrides, remove_account_task_overrides, set_account_task_overrides
-from src.data.home_orders import FOOD_PRIORITIES, ORDER_DEMANDS, ORDINARY_ORDER_ITEMS, SALE_PRICES, TERMINAL_RECIPES
+from src.data.home_orders import FOOD_PRIORITIES, SALE_PRICES, TERMINAL_RECIPES
 from src.data.home_seeds import DEFAULT_CROP_RATIOS, SEED_PRODUCTS, SHOP_SEEDS
 from src.data.lang import get_lang_accessor
 from src.gui.home_item_grid import (
@@ -197,6 +197,8 @@ class HomeDailyTab(CustomTab):
         self._save("产物比例", {**self._config["产物比例"], name: value})
 
     def _orders(self):
+        from src.data.home_orders import ORDER_DEMANDS, ORDINARY_ORDER_ITEMS
+
         layout = self._page(
             "家园订单",
             self.tr("家园订单"),
@@ -364,6 +366,102 @@ class HomeDailyTab(CustomTab):
         choice.setCurrentIndex(-1)
         add.setEnabled(False)
 
+    def _reserve(self, index, count):
+        rows = list(self._config["制作清单"])
+        rows[index] = {**rows[index], "reserve": count}
+        self._save("制作清单", rows)
+
+    def _move(self, index, offset, key="制作清单"):
+        rows = list(self._config[key])
+        entry = rows.pop(index)
+        if offset:
+            rows.insert(index + offset, entry)
+        self._save(key, rows)
+        self._render_items(key)
+
+    def _add(self, key, item):
+        if item is not None:
+            entry = {"item": item, "reserve": 0} if key == "制作清单" else {"item": item}
+            self._save(key, [*self._config[key], entry])
+            self._render_items(key)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        selected = self.account.currentData()
+        with QSignalBlocker(self.account):
+            self.account.clear()
+            self.account.addItem(self.tr("全局配置"), "")
+            data = load_overrides()
+            for key, entry in data["account_registry"].items():
+                self.account.addItem(entry["username"], key)
+            self.account.setCurrentIndex(max(0, self.account.findData(selected)))
+        self._load()
+        self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def _load(self):
+        account = self.account.currentData()
+        self.inherit.setVisible(bool(account))
+        self._loading = True
+        try:
+            if self.executor:
+                task = self.get_task(HomeDailyTask)
+                self._config = AccountScope.load(account).config_for(task)
+            values = self._config
+            for key, switch in self.switches.items():
+                switch.setChecked(values[key])
+            for name, box in self.limits.items():
+                box.setValue(values[name])
+            for name, box in self.ratios.items():
+                box.setValue(values["产物比例"].get(name, 0))
+            self._render_skip_orders()
+            self.sale_minutes.setValue(values["提前出售分钟数"])
+            self.sale_minutes.setEnabled(values["定时收菜出售"])
+            self._render_items("制作清单")
+            self._render_items("出售清单")
+            self._sync_run()
+        finally:
+            self._loading = False
+
+    def _save(self, key, value):
+        if self._loading:
+            return
+        self._config[key] = value
+        if account := self.account.currentData():
+            set_account_task_overrides(account, HomeDailyTask.__name__, {k: self._config[k] for k in HOME_DEFAULTS})
+        elif self.executor:
+            self.get_task(HomeDailyTask).config[key] = value
+
+    def _inherit(self):
+        remove_account_task_overrides(self.account.currentData(), HomeDailyTask.__name__)
+        self._load()
+
+    def _sync_run(self):
+        task = self.get_task(HomeDailyTask) if self.executor else None
+        active = task is not None and task_active(task) and not vars(task).get("queue_context")
+        self.run_button.setVisible(not self.account.currentData())
+        self.run_button.setText(self.tr("停止") if active else self.tr("运行家园每日"))
+        self.run_button.set_variant("danger" if active else "primary")
+        self.run_button.set_icon("stop" if active else "play")
+        idle = (
+            self.executor
+            and not self.executor.current_task
+            and not self.executor.current_job
+            and not self.executor.exclusive_owner
+        )
+        self.run_button.setEnabled(bool(task and (active or idle)))
+
+    def _run(self):
+        task = self.get_task(HomeDailyTask)
+        if task_active(task):
+            stop_task(task)
+        else:
+            start_task(task, self)
+        self._sync_run()
+
     def _skip_choices(self, pairs):
         tier_names = {1: self.tr("普通单"), 2: self.tr("中级单"), 3: self.tr("高级单")}
         choices = []
@@ -420,99 +518,3 @@ class HomeDailyTab(CustomTab):
         if key is not None:
             self._save("跳过订单", [*self._config["跳过订单"], {"tier": key[0], "item": key[1]}])
             self._render_skip_orders()
-
-    def _reserve(self, index, count):
-        rows = list(self._config["制作清单"])
-        rows[index] = {**rows[index], "reserve": count}
-        self._save("制作清单", rows)
-
-    def _move(self, index, offset, key="制作清单"):
-        rows = list(self._config[key])
-        entry = rows.pop(index)
-        if offset:
-            rows.insert(index + offset, entry)
-        self._save(key, rows)
-        self._render_items(key)
-
-    def _add(self, key, item):
-        if item is not None:
-            entry = {"item": item, "reserve": 0} if key == "制作清单" else {"item": item}
-            self._save(key, [*self._config[key], entry])
-            self._render_items(key)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        selected = self.account.currentData()
-        with QSignalBlocker(self.account):
-            self.account.clear()
-            self.account.addItem(self.tr("全局配置"), "")
-            data = load_overrides()
-            for key, entry in data["account_registry"].items():
-                self.account.addItem(entry["username"], key)
-            self.account.setCurrentIndex(max(0, self.account.findData(selected)))
-        self._load()
-        self.timer.start()
-
-    def hideEvent(self, event):
-        self.timer.stop()
-        super().hideEvent(event)
-
-    def _load(self):
-        account = self.account.currentData()
-        self.inherit.setVisible(bool(account))
-        self._loading = True
-        try:
-            if self.executor:
-                task = self.get_task(HomeDailyTask)
-                self._config = AccountScope.load(account).config_for(task)
-            values = self._config
-            for key, switch in self.switches.items():
-                switch.setChecked(values[key])
-            for name, box in self.limits.items():
-                box.setValue(values[name])
-            for name, box in self.ratios.items():
-                box.setValue(values["产物比例"].get(name, 0))
-            self.sale_minutes.setValue(values["提前出售分钟数"])
-            self.sale_minutes.setEnabled(values["定时收菜出售"])
-            self._render_items("制作清单")
-            self._render_items("出售清单")
-            self._render_skip_orders()
-            self._sync_run()
-        finally:
-            self._loading = False
-
-    def _save(self, key, value):
-        if self._loading:
-            return
-        self._config[key] = value
-        if account := self.account.currentData():
-            set_account_task_overrides(account, HomeDailyTask.__name__, {k: self._config[k] for k in HOME_DEFAULTS})
-        elif self.executor:
-            self.get_task(HomeDailyTask).config[key] = value
-
-    def _inherit(self):
-        remove_account_task_overrides(self.account.currentData(), HomeDailyTask.__name__)
-        self._load()
-
-    def _sync_run(self):
-        task = self.get_task(HomeDailyTask) if self.executor else None
-        active = task is not None and task_active(task) and not vars(task).get("queue_context")
-        self.run_button.setVisible(not self.account.currentData())
-        self.run_button.setText(self.tr("停止") if active else self.tr("运行家园每日"))
-        self.run_button.set_variant("danger" if active else "primary")
-        self.run_button.set_icon("stop" if active else "play")
-        idle = (
-            self.executor
-            and not self.executor.current_task
-            and not self.executor.current_job
-            and not self.executor.exclusive_owner
-        )
-        self.run_button.setEnabled(bool(task and (active or idle)))
-
-    def _run(self):
-        task = self.get_task(HomeDailyTask)
-        if task_active(task):
-            stop_task(task)
-        else:
-            start_task(task, self)
-        self._sync_run()
