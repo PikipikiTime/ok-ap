@@ -5,10 +5,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 import cv2
-
+from src.core.detector.ocr_detector import OcrPoll
 from src.data.home_order_values import is_avoid_crafted_order, is_avoid_order
 from src.data.home_orders import BACKPACK_ITEMS, ORDINARY_ORDER_ITEMS
-from src.core.detector.ocr_detector import OcrPoll
 from src.data.home_tabs import Order
 from src.data.page import page_home_order
 from src.home.reading import HomeReadError, clean, ratio, recognize, unmet_order_totals
